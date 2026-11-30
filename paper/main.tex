@@ -1,0 +1,357 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{array}
+\usepackage[hyphens]{url}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+\newcommand{\PFA}{P_{\mathrm{FA}}}
+\newcommand{\PD}{P_{D}}
+\newcommand{\CN}{\mathcal{CN}}
+\newcommand{\Tmap}{T_{\mathrm{MAP}}}
+\newcommand{\Tglrt}{T_{\mathrm{GLRT}}}
+\newcommand{\vect}{\operatorname{vec}}
+\newcommand{\Tr}{\operatorname{Tr}}
+
+\begin{document}
+
+\title{Finite-Sample Detection and Shared-RCS-Aware Fusion for Air-Ground ISAC Under Imperfect Backhaul}
+
+\author{
+\IEEEauthorblockN{Shah Aayush Simitkumar and Anirudh R Rao}
+\IEEEauthorblockA{International Institute of Information Technology Bangalore (IIIT-B), Bengaluru, India\\
+Email: ShahAayush.Simitkumar@iiitb.ac.in, Anirudh.Rao@iiitb.ac.in\\
+Under the supervision of Prof.\ Priyanka Das (priyanka.das@iiitb.ac.in)}
+}
+
+\maketitle
+
+\begin{abstract}
+Air-ground integrated sensing and communications (AG-ISAC) can combine an active multi-antenna unmanned aerial vehicle (UAV) with passive ground access points (APs) for cooperative target detection. Building on the MAP-ratio-test (MAPRT) architecture of Xu \emph{et al.}~\cite{xu2025globecom,xu2026jsac}, this paper studies two statistical questions that arise when the detector is deployed beyond its baseline setting: finite-sample detector calibration, and dependence between distributed decisions caused by a common fluctuating target reflection coefficient. For a fixed sensing signature and a scalar circular-Gaussian prior, we derive the proportionality between the plug-in MAP statistic and the generalized likelihood-ratio test (GLRT) and the exact prior-averaged detection probability $\PD=\PFA^{1/(1+r)}$. We show that this Swerling-I law and the non-central $\chi^2$ law of~\cite{xu2026jsac} are two exact views of the same detector, one for a fluctuating and one for a fixed mean-power target. For distributed fusion, we condition the joint report likelihood on the shared Swerling-I RCS and include bit errors, packet loss and deadline-induced erasures; the resulting discrete Neyman--Pearson rule is evaluated by Gauss--Laguerre quadrature. Further simulations cover unknown-target grid search with covariance whitening, multi-target extraction and moving-target tracking with UAV replanning. All results are simulation-based, use explicitly stated synthetic models, and are presented as a qualitative analogue of, not an exact reproduction of, the published baseline.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Air-ground ISAC, MAPRT, finite-sample detection, clutter whitening, block OMP, bistatic Doppler, erasure fusion, UAV placement.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Integrated sensing and communications (ISAC) enables unified spectrum and hardware reuse in sixth-generation (6G) networks~\cite{li2024seamless}. Unmanned aerial vehicles (UAVs) add controllable line-of-sight links and agile geometry~\cite{meng2023throughput,deng2023beamforming,khalili2024hovering,pan2024cooperative}. Xu \emph{et al.}~\cite{xu2025globecom,xu2026jsac} introduced an air-ground ISAC (AG-ISAC) architecture in which an active UAV cooperates with $J$ passive ground APs acting as sensing receivers (SRs). Each node makes a local MAPRT decision and forwards one bit to an edge server, while the UAV placement $\mathbf{q}_0$ and precoder $\mathbf{W}$ are optimized jointly. Related MAPRT detectors appear in cell-free massive MIMO ISAC~\cite{behdad2024multistatic,zou2024distributed} and in radar detection~\cite{guruacharya2021map}.
+
+That work opens several natural directions, which this paper takes up:
+\begin{enumerate}
+\item \emph{Finite-sample law.} Theorem~1 of~\cite{xu2026jsac} is stated asymptotically in $L$, while the baseline simulations use $L=30$ snapshots.
+\item \emph{Unknown target.} Optimizing $(\mathbf{q}_0,\mathbf{W})$ uses the target position $\mathbf{q}_t$ and steering angles that the detector is meant to determine.
+\item \emph{Interference, clutter and motion.} Direct-path leakage and ground clutter are assumed cancelled, and the target is single and static; the journal version itself names moving targets as future work.
+\item \emph{Shared RCS and imperfect backhaul.} The common target RCS makes the sensors' $\mathcal{H}_1$ decisions positively dependent, while the Q-out-of-P rule assumes independent, lossless, zero-delay links.
+\item \emph{Numerical conditioning.} Unscaled successive convex approximation (SCA) coordinates and conjugated steering vectors can break trust-region monotonicity in an implementation.
+\end{enumerate}
+
+The paper makes three contributions.
+\begin{itemize}
+\item \textbf{Finite-sample detector analysis.} For a fixed known signature we derive the plug-in MAP/GLRT proportionality and the prior-averaged $\PD$ under a scalar circular-Gaussian reflection model, condition the finite-waveform case on the realized temporal energy, and reconcile the result with the non-central $\chi^2$ law of~\cite{xu2026jsac}.
+\item \textbf{Shared-RCS and erasure-aware fusion.} We derive the joint distribution of binary/erasure reports by conditioning on the common Swerling-I RCS, and build a randomized Neyman--Pearson rule from the $\mathcal{H}_0$ and $\mathcal{H}_1$ report-pattern distributions.
+\item \textbf{System-level extensions.} We evaluate covariance-whitened unknown-target search, Bayesian grid-posterior replanning, projected multi-target extraction and a raw-waveform Doppler/tracking loop, each with its limitations stated in Section~\ref{sec:limits}.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_arch.png}
+\caption{Extended AG-ISAC closed-loop architecture: whitened spatial/Doppler search, Bayesian/Kalman replanning, and erasure-aware shared-RCS backhaul fusion.}
+\label{fig:arch}
+\end{figure}
+
+\section{System Model and Exact Detector Analysis}
+\subsection{AG-ISAC Signal Model}
+Following~\cite{xu2026jsac}, a UAV at altitude $H=100$~m and horizontal position $\mathbf{q}_0=[x_0,y_0]^T$ serves $K$ ground users and illuminates a potential target at $\mathbf{q}_t=[x_t,y_t]^T$, assisted by $J$ ground SRs at altitude $H_a=30$~m. All nodes carry $z$-axis half-wavelength uniform linear arrays ($N_t$, $N_0$, $N_j$ elements). Over $L$ snapshots the UAV transmits $\mathbf{X}=\mathbf{W}\mathbf{S}\in\mathbb{C}^{N_t\times L}$ with $\mathbf{W}=[\mathbf{w}_0,\dots,\mathbf{w}_K]$ and $s_k(l)\sim\CN(0,1)$. With transmit steering $\mathbf{a}(\theta_0)$ ($\sin\theta_0=H/d_{0,t}$), receive steering $\mathbf{b}(\theta_j)$ and $\mathbf{B}_j=\mathbf{b}(\theta_j)\mathbf{a}^H(\theta_0)$, direct-path cancellation and matched filtering by $L^{-1/2}\mathbf{S}^H$ give the local test
+\begin{equation}
+\mathcal{H}_0:\ \mathbf{y}_j=\boldsymbol{\vartheta}_j,\qquad
+\mathcal{H}_1:\ \mathbf{y}_j=\alpha_j\,\mathbf{d}(\theta_j,\mathbf{W})+\boldsymbol{\vartheta}_j,
+\label{eq:model}
+\end{equation}
+where $\mathbf{d}=\sqrt{L}\,\vect(\mathbf{B}_j\mathbf{W})$, $\boldsymbol{\vartheta}_j\sim\CN(\mathbf{0},\sigma^2\mathbf{I})$, $\alpha_j=\epsilon\sqrt{\beta_j}\sim\CN(0,v_j)$ with $v_j=\sigma_j^2=\varepsilon^2\beta_j$, $\beta_0=\beta^2/d_{0,t}^4$ and $\beta_j=\beta^2/(d_{0,t}^2 d_{j,t}^2)$. Here $\epsilon\sim\CN(0,\varepsilon^2)$ is the common RCS coefficient. User $k$ with LoS channel $\mathbf{h}_k=\sqrt{\beta}\,d_k^{-1}\mathbf{a}(\phi_k)$ achieves
+\begin{equation}
+R_k=\log_2\!\Big(1+\frac{|\mathbf{h}_k^H\mathbf{w}_k|^2}{\sum_{i\neq k}|\mathbf{h}_k^H\mathbf{w}_i|^2+\sigma^2}\Big).
+\label{eq:rate}
+\end{equation}
+
+\subsection{Exact Finite-Sample MAPRT versus GLRT}
+Let $g=\mathbf{d}^H\mathbf{d}>0$, $s=\mathbf{d}^H\mathbf{y}$, prior variance $v=v_j$ and SNR $r=vg/\sigma^2$. Minimizing $\|\mathbf{y}-\alpha\mathbf{d}\|^2/\sigma^2+|\alpha|^2/v$ gives $\hat\alpha_{\rm MAP}=s/(g+\sigma^2/v)$ and the closed-form MAPRT statistic
+\begin{equation}
+\begin{gathered}
+\Tmap(\mathbf{y})=\frac{2|s|^2}{\sigma^2 g+\sigma^4/v}=c\,\Tglrt(\mathbf{y}),\\
+c=\frac{r}{1+r},\qquad \Tglrt=\frac{2|s|^2}{\sigma^2 g}.
+\end{gathered}
+\label{eq:tmap}
+\end{equation}
+
+\begin{proposition}[Exact finite-$L$ law and single-cell equivalence]
+\label{prop:exact}
+For any fixed known signature $\mathbf{d}$ and noise $\boldsymbol{\vartheta}\sim\CN(\mathbf{0},\sigma^2\mathbf{I})$:
+\begin{enumerate}
+\item Under $\mathcal{H}_0$, $s\sim\CN(0,\sigma^2 g)$, so $\Tglrt\sim\chi^2_2$, $\Tmap\sim c\,\chi^2_2$, and the calibrated threshold is $\tau_{\rm MAP}=c\,\chi^{2,-1}_2(\PFA)$.
+\item Conditional on a fixed $\alpha$, $\Tmap\mid\alpha\sim c\,\chi'^2_2\!\big(2|\alpha|^2g/\sigma^2\big)$.
+\item Marginalizing $\alpha\sim\CN(0,v)$ gives $s\sim\CN(0,\sigma^2 g(1+r))$, hence $\Tmap\sim r\,\chi^2_2$ and
+\begin{equation}
+P_D^{\rm exact}=\PFA^{\,1/(1+r)}.
+\label{eq:pdexact}
+\end{equation}
+\item Since $c>0$ does not depend on the data, $\Tmap>\tau_{\rm MAP}\iff\Tglrt>\tau_{\rm GLRT}$ for every prior variance $v>0$.
+\end{enumerate}
+\end{proposition}
+
+\subsection{Two Exact Views and Reconciliation with the Journal Theorem}
+\label{sec:reconcile}
+Theorem~1 of~\cite{xu2026jsac} states that $T\sim\chi^2_2$ under $\mathcal{H}_0$ and $T\sim\chi'^2_2(\rho_j)$ under $\mathcal{H}_1$ with $\rho_j=2[\sigma_j^2 g+\sigma^2]/\sigma^2=2(r+1)$, and obtains $P_{D_j}=Q_{\chi'^2_2(\rho_j)}\big(Q^{-1}_{\chi^2_2}(\PFA)\big)$. Its proof treats $\hat\alpha_j\sim\CN(\bar\alpha_j,C_{\hat\alpha_j})$ with the posterior covariance of Lemma~1 and evaluates the non-centrality at $\mathbb{E}|\alpha_j|^2=\sigma_j^2$ (their Eq.~(30)). That is a statement about a target of fixed mean power. Proposition~\ref{prop:exact} gives the matching conditional law: for $|\alpha|^2=\sigma_j^2$ and the calibrated threshold, $\PD=Q_{\chi'^2_2(2r)}\big(\chi^{2,-1}_2(\PFA)\big)$, which differs from the journal expression only through the non-centrality offset $2(r+1)$ versus $2r$ and through $c\to1$ as $r\to\infty$. When the RCS fluctuates (Swerling-I), averaging over $\alpha$ instead gives~\eqref{eq:pdexact}.
+
+\begin{remark}
+The two laws answer different probability questions: one is conditional on the realized RCS power with its plug-in value, the other averages over the Swerling-I prior. Table~\ref{tab:laws} and Fig.~\ref{fig:laws} compare them with Monte Carlo of the literal statistic of Eq.~(19) in~\cite{xu2026jsac}; each closed form matches simulation for its own assumption, and the journal expression closely tracks the fixed-power case once $r\gtrsim 10$. We therefore treat the journal's closed form as an effective design surrogate for fixed-power targets, and~\eqref{eq:pdexact} as the appropriate law when RCS fluctuation must be averaged.
+\end{remark}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_laws.png}
+\caption{$\PD$ versus SNR $r$ at $\PFA=0.01$: journal Theorem~1 law, fixed mean-power RCS law, and the Swerling-I law, with Monte Carlo points (100{,}000 trials each).}
+\label{fig:laws}
+\end{figure}
+
+\begin{table}[t]
+\caption{Three exact views of the detector ($\PFA=0.01$; 100{,}000 Monte Carlo trials per point).}
+\label{tab:laws}
+\centering\small
+\begin{tabular}{rccccc}
+\toprule
+$r$ & Journal & Fixed RCS & MC & Swerling-I & MC \\
+\midrule
+0.1 & 0.0948 & 0.0149 & 0.0145 & 0.0152 & 0.0154 \\
+1   & 0.2039 & 0.0845 & 0.0837 & 0.1000 & 0.1011 \\
+6   & 0.8043 & 0.7211 & 0.7217 & 0.5179 & 0.5167 \\
+10  & 0.9632 & 0.9423 & 0.9434 & 0.6579 & 0.6594 \\
+30  & 1.0000 & 1.0000 & 1.0000 & 0.8620 & 0.8615 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Raw Finite-$L$ Waveform Conditioning}
+When the entries of $\mathbf{S}$ are i.i.d.\ $\CN(0,1)$ and $\|\mathbf{v}\|=1$, the projected temporal waveform $\mathbf{x}=\mathbf{v}^H\mathbf{S}\in\mathbb{C}^L$ has i.i.d.\ $\CN(0,1)$ entries, so $g_x=\|\mathbf{x}\|^2\sim\mathrm{Gamma}(L,1)$. Conditioning on this realized energy, the matched-filter statistic has effective SNR $r g_x/L$ for fixed average SNR $r$, yielding
+\begin{equation}
+\bar P_D(L,r)=\mathbb{E}_{g_x}\!\Big[\PFA^{\,1/(1+r g_x/L)}\Big].
+\label{eq:pdbar}
+\end{equation}
+
+\subsection{Baseline AO/SDR/SCA Pipeline}
+Our implementation follows the AO structure of~\cite{xu2026jsac} (SDR for $\mathbf{W}$ with rank-one recovery and Gaussian randomization, trust-region SCA for $\mathbf{q}_0$) with four numerical refinements: (i) solver tolerance $10^{-6}$ and $O(1)$-scaled SCA coordinates ($\tilde{\mathbf{q}}=\mathbf{q}_0/100$) with a strict trust-region clamp; (ii) re-solving $\mathbf{W}$ at each candidate $\mathbf{q}_{\rm new}$ inside AO backtracking instead of rejecting on a stale $\mathbf{W}$; (iii) isolating $\mathbf{R}_0$ for the separated-radar benchmark; and (iv) aligning the radar beam with $\mathbf{a}_0$ (the echo gain is $\mathbf{a}_0^H\mathbf{W}$) and slicing $\mathbf{W}[:,0]$ for separated radar. Every candidate is verified against the original constraints.
+
+\section{Extension 1: Unknown-Target Localization and Clutter Whitening}
+To remove the need for $\mathbf{q}_t$ before detection we search a dictionary $\{\mathbf{c}_m\}_{m=1}^{M}$ of candidate cells, modelling residual direct-path leakage and ground clutter at sensor $j$ by
+\begin{equation}
+\mathbf{C}_j=\mathbf{I}+\gamma_{\rm INR}\,\mathbf{u}_{{\rm dir},j}\mathbf{u}_{{\rm dir},j}^H+\gamma_{\rm clt}\,\mathbf{u}_{{\rm clt},j}\mathbf{u}_{{\rm clt},j}^H,
+\label{eq:cov}
+\end{equation}
+and comparing oracle whitening ($\mathbf{C}_j^{-1/2}$), regularized sample-covariance whitening $\hat{\mathbf{C}}_j=0.98\mathbf{S}_j+0.02\,\Tr(\mathbf{S}_j)\mathbf{I}/N$, and unaware processing ($\mathbf{I}$); clutter-aware detection is also studied in~\cite{rivetti2024clutter}. With $\tilde{\mathbf{y}}_j=\mathbf{C}_j^{-1/2}\mathbf{y}_j$, $\tilde{\mathbf{d}}_j(m)=\mathbf{C}_j^{-1/2}\mathbf{d}_j(\mathbf{c}_m)$, $g_j(m)=\|\tilde{\mathbf{d}}_j(m)\|^2$ and $\eta_j(m)=v_jg_j(m)/\sigma^2$, the single-sensor log marginal likelihood ratio is
+\begin{equation}
+\ell_j(m)=\frac{\eta_j(m)}{1+\eta_j(m)}\,\frac{|\tilde{\mathbf{d}}_j^H(m)\tilde{\mathbf{y}}_j|^2}{\sigma^2 g_j(m)}-\ln\!\big(1+\eta_j(m)\big).
+\label{eq:mlr}
+\end{equation}
+The first term is the MAP plug-in quadratic form. The composite score $S_{\rm ind}(m)=\sum_{j=0}^J\ell_j(m)$ treats APs as independent; it is not the exact joint likelihood ratio under a common RCS, which is retained in Section~\ref{sec:fusion}. A family-wise null threshold $\tau_{\rm search}$ is calibrated empirically from $\max_m S_{\rm ind}(m)$ under $\mathcal{H}_0$.
+
+For closed-loop operation without $\mathbf{q}_t$, a discrete Bayesian grid posterior $p_t(m)\propto p_{t|t-1}(m)\exp(S_{\rm ind}(m))$ with Gaussian spatial diffusion supplies the posterior mean $\hat{\mathbf{q}}_t$ and dispersion $\sigma_{\rm post}$, which drive worst-case uncertainty-set beamforming
+\begin{equation}
+\max_{\mathbf{R},\eta}\ \eta\quad\text{s.t.}\quad \Tr(\mathbf{C}(\mathbf{c})\mathbf{R})\ge\eta,\ \ \forall\mathbf{c}\in\mathcal{U}(\hat{\mathbf{q}}_t,\sigma_{\rm post}).
+\label{eq:robust}
+\end{equation}
+
+\section{Extension 2: Multi-Target Extraction and Moving-Waveform Loop}
+\subsection{Projected Block OMP with Refinement and Pruning}
+To detect up to $M_{\max}$ simultaneous targets, greedy block OMP without atom re-normalization suffers from sidelobe splitting. With selected set $\mathcal{S}$ and projector $\mathbf{P}^\perp_{j,\mathcal{S}}=\mathbf{I}-\mathbf{Q}_{j,\mathcal{S}}\mathbf{Q}_{j,\mathcal{S}}^H$, we score every candidate cell $m\notin\mathcal{S}$ (separated by at least $d_{\min}=12$~m) by the projected, SNR-weighted MAPRT gain
+\begin{equation}
+\begin{gathered}
+\Delta_m(\mathcal{S})=\sum_{j=0}^{J}\frac{g_j(m)}{1+g_j(m)}\,\frac{|\mathbf{r}_j^H\mathbf{p}_j(m)|^2}{g_j(m)},\\
+\mathbf{p}_j(m)=\mathbf{P}^\perp_{j,\mathcal{S}}\tilde{\mathbf{d}}_j(m),
+\end{gathered}
+\label{eq:omp}
+\end{equation}
+with $g_j(m)=\|\mathbf{p}_j(m)\|^2$. For $|\mathcal{S}|\ge2$ we run coordinate-swap refinement and leave-one-out pruning against $\tau_{\rm search}$, together with a wide-area surveillance beamformer.
+
+\subsection{Raw-Waveform Bistatic Doppler and Kalman Replanning}
+Across coherent processing intervals (CPIs) with target position $\mathbf{q}_t(m)=\mathbf{q}_t(0)+m\Delta T\,\mathbf{v}_t$ at carrier $f_c=3$~GHz ($\lambda=c/f_c$), the 3D bistatic Doppler shifts are
+\begin{equation}
+f_{d,0}=-\frac{2}{\lambda}\mathbf{u}_{\rm tx}^T\mathbf{v}_{t},\qquad
+f_{d,j}=-\frac{1}{\lambda}(\mathbf{u}_{\rm tx}+\mathbf{u}_{{\rm rx},j})^T\mathbf{v}_{t},
+\label{eq:doppler}
+\end{equation}
+with unit vectors from each transmitter/receiver toward the target. Each sensor observes $\tilde{\mathbf{y}}_j(l)=\alpha_j(l)e^{j2\pi f_{d,j}l\,dt}\mathbf{B}_j(m)\mathbf{W}_m\mathbf{s}(l)+\mathbf{z}_j(l)$, where $\alpha_j(l)$ follows an AR(1) process with coherence $\rho_{\rm coh}$. Exploiting $\mathbf{B}_j=\mathbf{b}_j\mathbf{a}_0^H$, a joint space--velocity matched filter over $(\mathbf{c},\mathbf{v})\in\mathcal{C}\times\mathcal{V}$ is evaluated across all $J+1$ sensors; calibrated detections $(\hat{\mathbf{q}}_t,\hat{\mathbf{v}}_t)$ feed a 4D constant-velocity Kalman filter whose prediction drives online AO replanning $(\mathbf{q}_0(m+1),\mathbf{W}_{m+1})$.
+
+\section{Extension 3: Shared-RCS and Erasure Backhaul Fusion}
+\label{sec:fusion}
+\subsection{Ternary Backhaul Channel}
+Over a lossy, noisy, delay-constrained backhaul (bit-flip rate $e_j$, packet loss $l_j$, exponential delay mean $\mu_j$, deadline $D$), an independent rule that maps lost or late reports to 0 turns missing evidence into false negatives. We instead introduce an erasure symbol $E\equiv2$. With $r_{{\rm rx},j}=(1-l_j)(1-e^{-D/\mu_j})$ (and $1-l_j$ when $\mu_j=0$) and local decision probability $p_j$,
+\begin{align}
+q_{1,j}(p_j)&=r_{{\rm rx},j}\big[e_j+(1-2e_j)p_j\big],\nonumber\\
+q_{0,j}(p_j)&=r_{{\rm rx},j}\big[(1-e_j)-(1-2e_j)p_j\big],\quad q_{E,j}=1-r_{{\rm rx},j}.
+\label{eq:ternary}
+\end{align}
+
+\subsection{Shared-RCS Marginalized Neyman--Pearson Fusion}
+A common coefficient $\epsilon$ gives $\alpha_j=\epsilon\sqrt{\beta_j}$ and couples the local decisions under $\mathcal{H}_1$. With normalized RCS power $x=|\epsilon|^2/\varepsilon^2\sim\mathrm{Exp}(1)$, the decisions are conditionally independent given $x$ (independent receiver noise), with
+\begin{equation}
+p_{1,j}(x)=Q_1\!\Big(\sqrt{2\,\mathrm{SNR}_j\,x},\ \sqrt{-2\ln P_{FA,j}}\Big),
+\end{equation}
+where $\mathrm{SNR}_j=r_j$ and $P_{FA,j}$ is the local false-alarm probability. With $q_{b,j}(p)$, $b\in\{0,1,E\}$, from~\eqref{eq:ternary}, the report-pattern probability under $\mathcal{H}_1$ is
+\begin{align}
+P(\mathbf{b}\mid\mathcal{H}_1)&=\int_0^\infty e^{-x}\prod_{j=0}^{J}q_{b_j,j}\big(p_{1,j}(x)\big)\,dx\nonumber\\
+&\approx\sum_{q=1}^{N_q}w_q\prod_{j=0}^{J}q_{b_j,j}\big(p_{1,j}(x_q)\big),
+\label{eq:quad}
+\end{align}
+with $N_q=48$ Gauss--Laguerre nodes. Under $\mathcal{H}_0$, with independent local noise decisions, $P(\mathbf{b}\mid\mathcal{H}_0)=\prod_j q_{b_j,j}(P_{FA,j})$. The fusion statistic is $\Lambda(\mathbf{b})=P(\mathbf{b}\mid\mathcal{H}_1)/P(\mathbf{b}\mid\mathcal{H}_0)$. Because the report alphabet is discrete, the Neyman--Pearson rule~\cite{kay2009detection,varshney2012} sorts patterns by $\Lambda$ and randomizes at the boundary pattern to meet the prescribed global false-alarm probability under the model. For real-time scaling in $(J,K)$ we compare Clarabel SDR with a fixed-direction linear program solved by HiGHS; the two operate on different feasible design spaces, so the timing comparison is a restricted-design trade-off.
+
+\section{Numerical Results and Complexity Scaling}
+Experiments ran in Python~3.14 (CVXPY~1.9.3, Clarabel~0.11.1, HiGHS; seed 20261102) with 20/20 automated tests passing, using $\varepsilon^2=5000$ ($20000$ in stress tests) and $\PFA=0.01$ for the extension Monte Carlo; Stage~1 benchmark curves use $\varepsilon^2=1500$, seed 0 and $\PFA=10^{-5}$. The journal's own simulations use $\varepsilon^2=200$ in its Figs.~5 and 7--10 with randomly drawn AP and user positions, so our Stage~1 curves are a qualitative analogue of its Figs.~2--6, not a point-by-point reproduction. The results are the quick profile (56.9~s); trial counts are stated per table.
+
+\subsection{Detector Audit and Baseline AO Verification}
+Table~\ref{tab:waveform} compares raw-waveform Monte Carlo with the waveform-conditioned prediction~\eqref{eq:pdbar}: the largest absolute difference is 0.0045 and the intervals show the finite-sample calibration uncertainty that remains at 10{,}000 trials. The ``paper'' column evaluates the closed form of~\cite{xu2026jsac} at the same SNR, which Section~\ref{sec:reconcile} identifies as the fixed mean-power view; it is a comparator, not a competing estimate of the same quantity. For a single sensor, the 48-point quadrature of~\eqref{eq:quad} reproduces~\eqref{eq:pdexact} to within $10^{-14}$ at $r=1$ and $10^{-9}$ at $r=10$, and the full fusion likelihood differs from a 96-node reference by at most $1.4\times10^{-13}$ (ideal links) and $1.3\times10^{-15}$ (severe link) at $N_q=48$.
+
+Figs.~\ref{fig:base} and~\ref{fig:stage1} show the corrected pipeline's ordering. In Fig.~\ref{fig:stage1} the ``Proposed'' curve is scored with the closed form of~\cite{xu2026jsac} and the ``GLRT'' curve with the exact GLRT law on identical geometry, so for a single cell the gap between them reflects the two analytical formulas, consistent with Proposition~\ref{prop:exact}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/baseline_comparison.png}
+\caption{Baseline AO verification ($\Gamma\in\{0.2,0.8\}$, $J=3$, $K=3$, $N_t=6$, $\varepsilon^2=5000$): sensing-only $>$ joint $>$ separated $>$ active.}
+\label{fig:base}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig3_pd_vs_gamma.png}
+\caption{Stage~1 benchmark sweep ($\varepsilon^2=1500$, seed 0, $\PFA=10^{-5}$, $L=30$): average detection probability versus QoS target $\Gamma$.}
+\label{fig:stage1}
+\end{figure}
+
+\begin{table}[t]
+\caption{Raw finite-$L$ waveform Monte Carlo versus waveform-conditioned prediction ($\PFA=0.01$; 10{,}000 trials per row; 95\% Clopper--Pearson intervals).}
+\label{tab:waveform}
+\centering\footnotesize
+\begin{tabular}{rrcccc}
+\toprule
+$L$ & SNR & MC $\PD$ (95\% CI) & Cond. & Paper Eq.\,(14) \\
+\midrule
+6    & 0.1  & 0.0142 [0.0120, 0.0167] & 0.0153 & 0.0948 \\
+6    & 10.0 & 0.6279 [0.6183, 0.6374] & 0.6287 & 0.9632 \\
+30   & 0.1  & 0.0149 [0.0126, 0.0175] & 0.0152 & 0.0948 \\
+30   & 1.0  & 0.0995 [0.0937, 0.1055] & 0.1001 & 0.2039 \\
+30   & 10.0 & 0.6530 [0.6436, 0.6623] & 0.6522 & 0.9632 \\
+1000 & 10.0 & 0.6533 [0.6439, 0.6626] & 0.6578 & 0.9632 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Extension 1: Localization, Whitening and Replanning}
+Table~\ref{tab:search} and Fig.~\ref{fig:maps} show that (i) under strong residual/clutter interference ($\mathrm{INR}=100$), unaware processing falls to $\PD=0.4100$ (38.60~m RMSE), whereas oracle and estimated whitening keep $\PD=0.8950$; and (ii) SNR-weighted MAPRT scoring lowers the $\mathrm{INR}=100$ oracle RMSE from 31.86~m to 28.60~m and raises the within-15-m fraction from 27.7\% to 36.5\%. The empirical $\PFA$ column varies between 0.0083 and 0.0217 across rows (600 trials each), so differences in $\PD$ of about 0.02 between rows are within sampling noise. Across four closed-loop grid-posterior steps the error decreases monotonically, 12.03~m $\rightarrow$ 11.69~m $\rightarrow$ 6.97~m $\rightarrow$ 5.49~m, as the UAV moves to $[115.1,95.6]$~m. Over 100 held-out off-center targets, worst-case uncertainty-set beamforming raises the minimum local $\PD$ from 0.6020 to 0.6498 at a 1.29-point mean-$\PD$ cost (0.7509 $\rightarrow$ 0.7380).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/extension1_search.png}
+\caption{Spatial search score maps for a target at $[110,90]$~m: unweighted GLRT (left) versus SNR-weighted MAPRT (right).}
+\label{fig:maps}
+\end{figure}
+
+\begin{table*}[t]
+\caption{Unknown-target search under residual/clutter covariance (600 trials per row; 95\% Clopper--Pearson intervals).}
+\label{tab:search}
+\centering\small
+\begin{tabular}{rllccccc}
+\toprule
+INR & Whitening & Scorer & $\PD$ (95\% CI) & Empirical $\PFA$ & RMSE (m) & $\le15$~m \\
+\midrule
+0   & oracle    & MAPRT & 0.9017 [0.8750, 0.9243] & 0.0083 & 28.05 & 0.3817 \\
+0   & oracle    & GLRT  & 0.9183 [0.8935, 0.9390] & 0.0217 & 30.40 & 0.3300 \\
+100 & oracle    & MAPRT & 0.8950 [0.8677, 0.9184] & 0.0133 & 28.60 & 0.3650 \\
+100 & oracle    & GLRT  & 0.8850 [0.8567, 0.9094] & 0.0117 & 31.86 & 0.2767 \\
+100 & estimated & MAPRT & 0.8950 [0.8677, 0.9184] & 0.0133 & 29.21 & 0.3883 \\
+100 & unaware   & MAPRT & 0.4100 [0.3703, 0.4506] & 0.0083 & 38.60 & 0.0533 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Extension 2: Multi-Target Extraction and Moving-Waveform Loop}
+For two simultaneous targets at $[80,80]$ and $[120,120]$, projected block OMP with a wide-area beam raises the mean number of matched targets (within 15~m) from 0.967/2 to 1.425/2 and lowers false candidates from 0.900 to 0.475, with zero observed global $\mathcal{H}_0$ false alarms in 80 trials (95\% Clopper--Pearson interval $[0,0.0451]$). Under 2:1 power imbalance it achieves 1.300/2 (0.425 false candidates). Closely spaced targets ($[85,95]$, $[115,105]$) remain challenging (0.575/2) because elevation-only ULAs leave range/angle ambiguity; time-of-arrival or planar apertures are the natural remedy.
+
+In the temporal Doppler test ($L=30$, SNR$=10$, Fig.~\ref{fig:ext2}), stationary detection falls from 0.6515 (0~Hz) to 0.0115 (125~Hz), whereas the calibrated Doppler bank sustains 0.5064. In the unified 8-CPI raw-waveform loop ($\mathbf{v}_t=[4,2]$~m/s, $f_c=3$~GHz), adaptive UAV AO replanning reduces the 4D Kalman tracking RMSE by 49\% (14.37~m versus 28.21~m for a fixed UAV) on the simulated trajectory.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/extension2_validation.png}
+\caption{Extension~2: (left) raw finite-$L$ Monte Carlo versus the paper formula; (center) calibrated Doppler bank versus stationary detector; (right) unified moving-waveform tracking with adaptive UAV replanning (14.37~m versus 28.21~m fixed-UAV RMSE).}
+\label{fig:ext2}
+\end{figure*}
+
+\subsection{Extension 3: Correlated Erasure Fusion and $(J,K)$ Scaling}
+Table~\ref{tab:fusion} and Fig.~\ref{fig:ext3} show that ignoring backhaul impairments inflates the global $\PFA$ to 0.0689 under severe loss and delay ($e=0.1$, $l=0.2$, $\mu=0.05$~s), whereas the link- and RCS-aware design keeps point estimates between 0.0089 and 0.0095 (10{,}000 trials per setting). Their 95\% upper limits (0.0109--0.0116) slightly exceed the 0.01 design target, so these runs support close false-alarm control but not a strict upper-confidence guarantee; larger null runs would tighten the interval. Explicit $\{0,1,E\}$ modelling recovers lost evidence, raising the shared-RCS global $\PD$ from 0.5686 to 0.5883 (mild) and from 0.2245 to 0.2523 (severe). Table~\ref{tab:scaling} shows the fixed-direction LP solving in 2.7--5.4~ms, roughly $100\times$--$380\times$ faster than Clarabel SDR (0.29--1.07~s), with a mean-local-$\PD$ difference of at most about 0.006 in the listed cases; the payload scales as one binary decision per sensor per reporting interval (10~Hz).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/extension3_fusion.png}
+\caption{Global false-alarm control (left) and shared-RCS detection gain from quadrature and $\{0,1,E\}$ erasures (right).}
+\label{fig:ext3}
+\end{figure}
+
+\begin{table}[t]
+\caption{Backhaul-impaired global fusion ($\PFA=0.01$, $D=0.05$~s; 10{,}000 trials per setting).}
+\label{tab:fusion}
+\centering\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lcccc}
+\toprule
+Link $(e/l/\mu)$ & Naive $\PFA$ & Aware $\PFA$ (95\% CI) & Indep. $\PD$ & Erasure $\PD$ \\
+\midrule
+0 / 0 / 0        & 0.0087 & 0.0089 [0.0072, 0.0109] & 0.6625 & 0.6639 \\
+0.02 / 0.1 / 0.01 & 0.0281 & 0.0091 [0.0073, 0.0112] & 0.5686 & 0.5883 \\
+0.1 / 0.2 / 0.05 & 0.0689 & 0.0095 [0.0077, 0.0116] & 0.2245 & 0.2523 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Beamforming scaling ($J$ APs, $K$ users, $\Gamma=0.2$); single run per row.}
+\label{tab:scaling}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrlccc}
+\toprule
+$J$ & $K$ & Method & Time (s) & Mean $\PD$ & Backhaul (10~Hz) \\
+\midrule
+2  & 2 & Fixed-dir LP   & 0.0027 & 0.9574 & 30 bps \\
+2  & 2 & SDR (rand=32)  & 0.3184 & 0.9597 & 30 bps \\
+5  & 5 & Fixed-dir LP   & 0.0028 & 0.9676 & 60 bps \\
+5  & 5 & SDR (rand=32)  & 1.0725 & 0.9712 & 60 bps \\
+10 & 5 & Fixed-dir LP   & 0.0054 & 0.9624 & 110 bps \\
+10 & 5 & SDR (rand=32)  & 0.9631 & 0.9656 & 110 bps \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitations and Reproducibility}
+\label{sec:limits}
+The results use synthetic propagation, clutter, backhaul and mobility models. The covariance model~\eqref{eq:cov} represents residual interference statistically and is not a site-calibrated clutter model. The unknown-target search uses a finite spatial grid and depends on grid spacing and array geometry. The multi-target extractor is greedy, not an exhaustive multi-hypothesis detector, and degrades for closely spaced targets. The moving-target result is for the stated trajectory and should not be generalized to arbitrary motion. The fusion rule is Neyman--Pearson optimal for the finite report-pattern model when its $\mathcal{H}_0$/$\mathcal{H}_1$ probabilities are correctly specified, and the quadrature convergence reported above supports the numerical evaluation. The fixed-direction LP restricts the beamforming design space relative to SDR, so its speed advantage should be read together with its objective gap. The code, exact configuration, seeds, trial counts, executed result files and the LaTeX source of this paper are released at \url{https://github.com/aayushshah27/Finite-Sample-Detection-and-Shared-RCS-Aware-Fusion-for-Air-Ground-ISAC-Under-Imperfect-Backhaul} to support independent reproduction.
+
+\section{Conclusion}
+For a fixed known signature, the plug-in MAP statistic is a positive multiple of the GLRT statistic, so calibrated single-cell decisions coincide, and the prior-averaged detection probability is $\PFA^{1/(1+r)}$. This Swerling-I law and the non-central $\chi^2$ law of~\cite{xu2026jsac} describe a fluctuating and a fixed mean-power target respectively, and each matches simulation for its own assumption. The prior earns its keep in multi-cell search and correlated multi-sensor fusion: whitened MAPRT scoring with grid-posterior replanning reduces localization error from 12.03~m to 5.49~m, a Doppler/Kalman loop with adaptive UAV placement reduces tracking RMSE by 49\%, and shared-RCS erasure-aware fusion holds the global false-alarm rate near its target where the independent rule reaches 0.0689. Future work will add time-of-arrival or planar apertures for close targets, continuous uncertainty regions, and measured clutter and backhaul models, together with confidence-controlled multi-seed experiments.
+
+\begin{thebibliography}{99}
+\bibitem{xu2025globecom} L. Xu, W. Xia, Y. Zhu, Q. Zhu, and W. Feng, ``MAPRT detector-based collaborative target detection in air-ground ISAC systems,'' in \emph{Proc. IEEE GLOBECOM}, 2025, pp. 6334--6339.
+\bibitem{xu2026jsac} L. Xu, W. Xia, Y. Zhu, Q. Zhu, and W. Feng, ``MAPRT detector-based air-ground ISAC systems: Joint UAV placement and precoding,'' \emph{IEEE J. Sel. Areas Commun.}, vol.~44, pp. 578--591, 2026, doi: 10.1109/JSAC.2025.3610423.
+\bibitem{li2024seamless} R. Li, Z. Xiao, and Y. Zeng, ``Toward seamless sensing coverage for cellular multi-static integrated sensing and communication,'' \emph{IEEE Trans. Wireless Commun.}, vol.~23, no.~6, pp. 5363--5376, Jun. 2024.
+\bibitem{meng2023throughput} K. Meng, Q. Wu, S. Ma, W. Chen, K. Wang, and J. Li, ``Throughput maximization for UAV-enabled integrated periodic sensing and communication,'' \emph{IEEE Trans. Wireless Commun.}, vol.~22, no.~1, pp. 671--687, Jan. 2023.
+\bibitem{deng2023beamforming} C. Deng, X. Fang, and X. Wang, ``Beamforming design and trajectory optimization for UAV-empowered adaptable integrated sensing and communication,'' \emph{IEEE Trans. Wireless Commun.}, vol.~22, no.~11, pp. 8512--8526, Nov. 2023.
+\bibitem{khalili2024hovering} A. Khalili, A. Rezaei, D. Xu, F. Dressler, and R. Schober, ``Efficient UAV hovering, resource allocation, and trajectory design for ISAC with limited backhaul capacity,'' \emph{IEEE Trans. Wireless Commun.}, vol.~23, no.~11, pp. 17635--17650, Nov. 2024.
+\bibitem{pan2024cooperative} Y. Pan \emph{et al.}, ``Cooperative trajectory planning and resource allocation for UAV-enabled integrated sensing and communication systems,'' \emph{IEEE Trans. Veh. Technol.}, vol.~73, no.~5, pp. 6502--6516, May 2024.
+\bibitem{behdad2024multistatic} Z. Behdad, {\"O}. T. Demir, K. W. Sung, E. Bj{\"o}rnson, and C. Cavdar, ``Multi-static target detection and power allocation for integrated sensing and communication in cell-free massive MIMO,'' \emph{IEEE Trans. Wireless Commun.}, vol.~23, no.~9, pp. 11580--11596, Sep. 2024.
+\bibitem{zou2024distributed} Q. Zou, Z. Behdad, {\"O}. T. Demir, and C. Cavdar, ``Distributed versus centralized sensing in cell-free massive MIMO,'' \emph{IEEE Wireless Commun. Lett.}, 2024, doi: 10.1109/LWC.2024.3462710.
+\bibitem{guruacharya2021map} S. Guruacharya, B. K. Chalise, and B. Himed, ``MAP ratio test detector for radar system,'' \emph{IEEE Trans. Signal Process.}, vol.~69, pp. 573--588, 2021.
+\bibitem{rivetti2024clutter} S. Rivetti, {\"O}. T. Demir, E. Bj{\"o}rnson, and M. Skoglund, ``Clutter-aware target detection for ISAC in a millimeter-wave cell-free massive MIMO system,'' arXiv:2411.08759, 2024.
+\bibitem{kay2009detection} S. M. Kay, \emph{Fundamentals of Statistical Signal Processing, Vol.~II: Detection Theory}. Pearson Education, 2009.
+\bibitem{varshney2012} P. K. Varshney, \emph{Distributed Detection and Data Fusion}. Springer, 2012.
+\end{thebibliography}
+
+\end{document}

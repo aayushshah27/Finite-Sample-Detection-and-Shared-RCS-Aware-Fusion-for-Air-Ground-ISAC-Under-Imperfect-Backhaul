@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+results_full/
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+.DS_Store

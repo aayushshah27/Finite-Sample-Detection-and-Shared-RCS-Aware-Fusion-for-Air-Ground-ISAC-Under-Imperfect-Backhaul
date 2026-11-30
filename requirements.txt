@@ -1,0 +1,6 @@
+# Minimal requirements. Exact versions of the executed run: DET_Stage2/requirements-lock-tested.txt
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.6
+cvxpy>=1.6
+pytest>=8
