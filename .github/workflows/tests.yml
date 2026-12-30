@@ -1,0 +1,21 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  stage2-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: DET_Stage2/requirements-lock-tested.txt
+      - name: Install tested environment
+        run: python -m pip install -r DET_Stage2/requirements-lock-tested.txt
+      - name: Run Stage 2 tests
+        working-directory: DET_Stage2
+        run: python -m pytest -q
