@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated research manuscript and this repository."
+title: "Finite-Sample Detection and Shared-RCS-Aware Fusion for Air-Ground ISAC Under Imperfect Backhaul"
+authors:
+  - family-names: Shah
+    given-names: Aayush Simitkumar
+  - family-names: Rao
+    given-names: Anirudh R
+version: 2.0.0
+repository-code: "https://github.com/aayushshah27/Finite-Sample-Detection-and-Shared-RCS-Aware-Fusion-for-Air-Ground-ISAC-Under-Imperfect-Backhaul"
+license: MIT
+type: software
